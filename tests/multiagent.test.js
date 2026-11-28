@@ -183,6 +183,33 @@ describe('spawnAgent', () => {
     assert.ok(events.some(e => e.type === 'sub_agent_done'));
   });
 
+  test('orchestrate est décrit au modèle quand la tâche évoque des sous-agents', async () => {
+    const { runAgent } = require('../src/harness/agent');
+    let system = '';
+    await runAgent({
+      task: 'Délègue l\'audit à plusieurs sous-agents en phases',
+      projectRoot: tmpDir(),
+      config: { maxSteps: 1, autonomyLevel: 'off' },
+      llmGenerate: async (messages) => { system = system || String(messages[0].content); return '{"tool":"finish","args":{"summary":"ok"}}'; },
+    });
+    assert.match(system, /orchestrate\s+— args:/);
+  });
+
+  test('chaque événement du sous-agent porte sa tâche (l\'interface retrouve la carte par rôle + tâche)', async () => {
+    const dir = tmpDir();
+    fs.writeFileSync(path.join(dir, 'hello.js'), 'console.log("hi");');
+    const events = [];
+    const llm = mockLlm([
+      '{"tool":"read_file","args":{"path":"hello.js"}}',
+      '{"tool":"finish","args":{"summary":"ok"}}',
+    ]);
+    const r = await spawnAgent({ role: 'analyzer', task: 'Lire hello.js' }, { _llmGenerate: llm, maxSteps: 5 }, e => events.push(e), dir);
+    assert.ok(r.ok, r.error);
+    const sub = events.filter(e => ['sub_agent_event', 'sub_agent_done'].includes(e.type));
+    assert.ok(sub.some(e => e.type === 'sub_agent_event'));
+    assert.ok(sub.every(e => e.task === 'Lire hello.js'), JSON.stringify(sub.map(e => e.task)));
+  });
+
   test('sous-agent propage le bus si actif', async () => {
     const dir = tmpDir();
     const bus = createSharedBus();

@@ -160,6 +160,25 @@ test('goal policy — gate : critère non prouvé, preuve non tracée, budget', 
   fs.rmSync(root, { recursive: true, force: true });
 });
 
+test('goal policy — un test vert antérieur à la dernière écriture ne prouve pas le critère', () => {
+  const root = tmpProject();
+  const { goal } = createGoal(goalInput(root, {
+    criteria: [{ text: 'tests verts', verify: { kind: 'test', command: 'npm test' } }],
+  }));
+  goal.criteria[0].status = 'met';
+  goal.criteria[0].evidence = { kind: 'test', command: 'npm test', result: 'pass' };
+  const tests = { tool: 'run_tests', args: {}, result: { ok: true } };
+  const write = { tool: 'replace_code', args: { path: 'math.js' }, result: { ok: true } };
+  const delegated = { tool: 'orchestrate', args: {}, result: { ok: true, modifiedFiles: ['math.js'] } };
+
+  assert.match(String(evaluateGoalCompletion(goal, { trace: [tests, write] }).reason), /absente de la trace/);
+  assert.match(String(evaluateGoalCompletion(goal, { trace: [tests, delegated] }).reason), /absente de la trace/);
+  assert.ok(evaluateGoalCompletion(goal, { trace: [write, tests] }).ok);
+  assert.ok(evaluateGoalCompletion(goal, { trace: [delegated, tests] }).ok);
+  assert.ok(evaluateGoalCompletion(goal, { trace: [{ tool: 'fix_loop', args: {}, result: { ok: true, modified_files: ['math.js'] } }] }).ok);
+  fs.rmSync(root, { recursive: true, force: true });
+});
+
 test('goal policy — package.json sans décision D2 bloque la clôture', () => {
   const root = tmpProject();
   const { goal } = createGoal(goalInput(root));

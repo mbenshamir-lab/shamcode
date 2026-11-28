@@ -96,7 +96,15 @@ function _evidenceBackedByTrace(criterion, trace) {
         || t.result.files?.some(f => f.ok && String(f.path) === String(evidence.path))));
   }
   if (evidence.kind === 'test') {
-    return trace.some(t => t.tool === TOOLS.RUN_TESTS && t.result?.ok);
+    // Un test vert lancé avant la dernière écriture ne prouve plus rien (même règle que
+    // la vérification de finish). Les sous-agents déclarent leurs écritures dans modifiedFiles.
+    let lastMod = -1;
+    trace.forEach((t, i) => {
+      if (_touchedPaths(t).length > 0 || t.result?.modifiedFiles?.length > 0) lastMod = i;
+    });
+    // Une boucle de correction réussie relance les tests après ses propres écritures
+    return trace.some((t, i) => t.result?.ok && (
+      (t.tool === TOOLS.RUN_TESTS && i > lastMod) || (t.tool === TOOLS.FIX_LOOP && i >= lastMod)));
   }
   if (evidence.kind === 'command') {
     return trace.some(t => t.tool === TOOLS.RUN_SHELL && t.result?.ok

@@ -9,6 +9,7 @@
 
 const { spawn, execFile } = require('child_process');
 const readline     = require('readline');
+const fs           = require('fs');
 const http         = require('http');
 const https        = require('https');
 const { URL }      = require('url');
@@ -66,7 +67,13 @@ class McpClient extends EventEmitter {
         ? args
         : String(args).split('\n').map(s => s.trim()).filter(Boolean);
 
-      const [bin, ...rest] = cmd.trim().split(/\s+/);
+      // Un chemin Windows contient souvent des espaces (C:\Program Files\…) : on accepte la
+      // commande entière si c'est un fichier existant, ou un exécutable entre guillemets
+      const trimmed = cmd.trim();
+      const quoted  = trimmed.match(/^"([^"]+)"\s*(.*)$/);
+      const [bin, ...rest] = quoted
+        ? [quoted[1], ...quoted[2].split(/\s+/).filter(Boolean)]
+        : (fs.existsSync(trimmed) ? [trimmed] : trimmed.split(/\s+/));
       const allArgs = [...rest, ...argList];
 
       // Windows : npx, npm… sont des scripts .cmd que spawn ne lance qu'à travers cmd.exe
@@ -88,6 +95,17 @@ class McpClient extends EventEmitter {
       });
       // Processus mort : l'écriture suivante échoue (EPIPE), la requête expirera
       this._proc.stdin?.on('error', () => {});
+      // Un serveur qui s'arrête (script introuvable, plantage) ne répondra plus : échouer
+      // tout de suite plutôt qu'au bout du délai, qui retardait chaque tâche de 15 s
+      let stderrHead = '';
+      this._proc.stderr?.on('data', d => { if (stderrHead.length < 4000) stderrHead += d; });
+      this._proc.on('exit', code => {
+        if (this._disposed) return;
+        // La cause tient sur la ligne « Error: … », pas dans la pile qui suit
+        const lines = stderrHead.split('\n').map(l => l.trim()).filter(Boolean);
+        const cause = (lines.find(l => /error/i.test(l)) || lines[0] || '').slice(0, 200);
+        this._rejectAll(`Processus MCP arrêté (code ${code})${cause ? ` : ${cause}` : ''}`);
+      });
 
       this._rl = readline.createInterface({ input: this._proc.stdout });
       this._rl.on('line', line => this._handleLine(line));
@@ -96,8 +114,9 @@ class McpClient extends EventEmitter {
         this.emit('stderr', data.toString());
       });
 
-      // Prêt dès que le processus est démarré
-      resolve();
+      // Prêt quand le processus a démarré : une commande introuvable émet « error » sans
+      // « spawn », et la connexion échoue aussitôt au lieu d'attendre le délai
+      this._proc.once('spawn', () => resolve());
     });
   }
 

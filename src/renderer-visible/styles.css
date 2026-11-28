@@ -359,17 +359,17 @@ body {
   min-width: 48px;
 }
 
-/* Éléments à masquer */
-#sidebar.sidebar-collapsed .sb-label,
+/* Éléments à masquer — sauf dans les panneaux flottants (Connecteurs, Règles…),
+   qui s'ouvrent à côté de la barre repliée et doivent garder leur contenu */
+#sidebar.sidebar-collapsed .sb-label:not(.sidebar-nav-body *),
 #sidebar.sidebar-collapsed .snav-label,
 #sidebar.sidebar-collapsed .snav-chevron,
 #sidebar.sidebar-collapsed .profile-info,
-#sidebar.sidebar-collapsed .snav-conn-name,
-#sidebar.sidebar-collapsed .snav-conn-badge,
-#sidebar.sidebar-collapsed .snav-empty,
-#sidebar.sidebar-collapsed .snav-add-btn,
+#sidebar.sidebar-collapsed .snav-conn-name:not(.sidebar-nav-body *),
+#sidebar.sidebar-collapsed .snav-conn-badge:not(.sidebar-nav-body *),
+#sidebar.sidebar-collapsed .snav-empty:not(.sidebar-nav-body *),
+#sidebar.sidebar-collapsed .snav-add-btn:not(.sidebar-nav-body *),
 #sidebar.sidebar-collapsed .sidebar-sessions-header,
-#sidebar.sidebar-collapsed .sidebar-nav-body,
 #sidebar.sidebar-collapsed .sb-search-wrap,
 #sidebar.sidebar-collapsed .sb-part-3,
 #sidebar.sidebar-collapsed .btn-settings-bottom { display: none; }
@@ -2673,8 +2673,8 @@ textarea.snav-input { resize: vertical; min-height: 44px; }
 }
 /* ── Plan actif épinglé, juste au-dessus de la zone de saisie ─────────────── */
 .active-plan {
-  margin: 0 0 8px;
-  padding: 7px 10px 8px;
+  margin: 0 0 6px;
+  padding: 5px 10px;
   background: color-mix(in srgb, var(--accent) 10%, var(--bg2));
   border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--border));
   border-left: 3px solid var(--accent);
@@ -2682,11 +2682,45 @@ textarea.snav-input { resize: vertical; min-height: 44px; }
   animation: fadeIn 0.15s ease;
 }
 .active-plan.hidden { display: none; }
+/* Objectif global : une ligne au-dessus de l'étape en cours */
+.ap-goal {
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
+  min-width: 0;
+  margin-bottom: 3px;
+  font-size: var(--text-2xs);
+}
+.ap-goal.hidden { display: none; }
+.ap-goal-label {
+  flex-shrink: 0;
+  font-weight: 700;
+  color: var(--text-muted);
+}
+.ap-goal-text {
+  flex: 1;
+  min-width: 0;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .ap-head {
   display: flex;
   align-items: center;
   gap: 7px;
   min-width: 0;
+  cursor: pointer;
+  border-radius: 4px;
+}
+.ap-head:hover .ap-chevron,
+.ap-head:focus-visible .ap-chevron { color: var(--accent); }
+.ap-head:focus-visible { outline: 1px solid var(--accent); outline-offset: 2px; }
+.ap-chevron {
+  flex-shrink: 0;
+  width: 10px;
+  font-size: var(--text-2xs);
+  color: var(--text-muted);
 }
 .ap-spin {
   width: 11px;
@@ -2733,6 +2767,7 @@ textarea.snav-input { resize: vertical; min-height: 44px; }
   overflow-y: auto;
   scrollbar-width: thin;
 }
+.ap-steps.hidden { display: none; }
 .ap-step-item {
   display: flex;
   align-items: baseline;
@@ -3511,6 +3546,7 @@ dialog::backdrop { background: rgba(0,0,0,0.65); }
   animation: fadeIn 0.15s ease;
 }
 .sa-tick { color: var(--success); font-size: var(--text-2xs); flex-shrink: 0; }
+.subagent-step.failed .sa-tick { color: var(--error); }
 
 .sa-current {
   display: flex;
@@ -3662,6 +3698,13 @@ dialog::backdrop { background: rgba(0,0,0,0.65); }
 }
 .orch-footer.ok { color: var(--success); }
 .orch-footer.fail { color: var(--error); }
+/* Raison d'échec d'une phase, sous sa ligne */
+.orch-phase-reason {
+  padding: 2px 0 4px 22px;
+  font-size: 11px;
+  color: var(--error);
+  word-break: break-word;
+}
 
 @keyframes slideDown { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
 @keyframes fadeIn    { from { opacity: 0; } to { opacity: 1; } }
@@ -5295,6 +5338,7 @@ body[data-density="spacious"] { font-size: var(--fs-base, 14px); line-height: va
   color: var(--text-subtle);
   white-space: nowrap;
 }
+.goal-plan,
 .goal-budget,
 .goal-decisions {
   font-family: var(--mono);
@@ -5311,3 +5355,121 @@ body[data-density="spacious"] { font-size: var(--fs-base, 14px); line-height: va
   border-left: 2px solid var(--warning);
   border-radius: var(--r-sm);
 }
+
+/* ══ Principe du chat principal ═══════════════════════════════════════════════
+   Pas de limites de cadre visibles : tout baigne dans le fond transparent du fil.
+   Pas de couleur d'accent (violet/bleu « appli IA ») sur les cartes du chat :
+   texte neutre, états signalés par le vert/rouge du texte seulement.
+   Placé en fin de feuille pour primer sur les règles d'origine. */
+.goal-card, .goal-card.done, .goal-card.blocked,
+.orch-card, .orch-card.done, .orch-card.failed,
+.subagent-card {
+  background: transparent;
+  border: none;
+  border-radius: 0;
+  padding-left: 0;
+  padding-right: 0;
+  box-shadow: none;
+}
+.orch-header, .subagent-header {
+  background: transparent;
+  border: none;
+  padding-left: 0;
+  padding-right: 0;
+}
+.orch-footer, .subagent-footer, .subagent-done-detail, .trace-files {
+  border: none;
+}
+.subagent-done-row:hover { background: transparent; }
+.subagent-role-badge, .activity-step-badge, .activity-retry, .media-open {
+  background: transparent;
+  border: none;
+}
+.goal-notice {
+  background: transparent;
+  border: none;
+  padding-left: 0;
+  color: var(--warning);
+}
+.goal-title, .orch-title, .ap-label, .chat-todo-kind, .chat-todo-brief::before {
+  color: var(--text-muted);
+}
+.media-open:hover, .ap-head:hover .ap-chevron, .ap-head:focus-visible .ap-chevron { color: var(--text); }
+/* Indicateurs de chargement : neutres plutôt qu'à la couleur d'accent */
+.ap-spin, .ap-step-item.active .ap-step-box, .chat-todo-item.active .chat-todo-check,
+.activity-current.thinking .activity-spinner {
+  border-color: var(--text-muted);
+  border-top-color: transparent;
+}
+.orch-phase.running .orch-phase-dot { border-top-color: var(--text-muted); }
+/* Autres éléments du fil : puces, suggestions, notes, liens, bannières, carte d'accord */
+.tf-chip, .tf-more, .tf-edit, .tf-mv,
+.sugg-chip, .sugg-chip:hover,
+.agent-note-info, .agent-note-warn, .agent-note-error,
+.collab-banner, .approval-card {
+  background: transparent;
+  border: none;
+}
+.tf-chip, .tf-more, .sugg-chip, .collab-banner { padding-left: 0; }
+.agent-note-info, .agent-note-warn, .agent-note-error { padding-left: 0; }
+.msg-suggestions { border: none; }
+.tf-edit, .sugg-chip, .collab-banner, .act-kw-read, .act-kw-think, .agent-note-info .agent-note-icon {
+  color: var(--text-muted);
+}
+.sugg-chip:hover { color: var(--text); text-decoration: underline; }
+#chat-area .file-link {
+  color: var(--text);
+  background: transparent;
+  text-decoration: underline dotted var(--text-muted);
+}
+#chat-area .file-link:hover { color: var(--text); background: transparent; text-decoration-style: solid; }
+
+/* ══ Zone de travail (bandeau du plan, champ de saisie, outils) ══════════════════
+   À l'inverse du chat : contours VISIBLES pour identifier chaque élément et séparer
+   la zone du fil. Seule la couleur d'accent (violet) est remplacée par des gris ;
+   les couleurs d'état restent (Action vert, Stop rouge, Auto-apply vert/jaune). */
+.active-plan {
+  background: color-mix(in srgb, var(--text) 4%, var(--bg2));
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+/* Champ : gris plus clair au focus (prime sur la teinte du mode, même spécificité) */
+#input-area #input-wrapper:focus-within { border-color: var(--text-muted); }
+#input-area[data-mode="plan"] #input-wrapper { border-color: color-mix(in srgb, var(--text-muted) 35%, var(--border)); }
+/* Le contour du champ montre déjà le focus : pas d'anneau violet en plus sur le texte */
+#task-input:focus, #task-input:focus-visible { outline: none !important; }
+/* Boutons de la zone : anneau de focus clavier conservé (WCAG 2.4.7), mais gris */
+#input-area :where(button, select, [tabindex]):focus-visible,
+#input-area :where(button, select, [tabindex]):focus { outline-color: var(--text-muted) !important; }
+.model-chip-icon { color: var(--text-muted); }
+.mode-btn.mode-btn-active { color: var(--text); }
+#btn-mode-action.mode-btn-active { color: var(--success); }
+.btn-tdd-toggle.tdd-on, .btn-tdd-toggle[data-phase="refactor"] {
+  color: var(--text);
+  border-color: color-mix(in srgb, var(--text-muted) 40%, var(--border));
+}
+.btn-mic.mic-processing { color: var(--text); }
+/* Envoi : rond plein clair au lieu du violet */
+.btn-send-primary { background: var(--text); color: var(--bg); }
+.btn-send-primary:hover:not(:disabled) { background: var(--text-muted); }
+
+/* Médias : moitié de l'ancienne taille, cadre ajusté au format réel du média */
+.md-media { max-width: 260px; }
+.md-media-frame {
+  display: inline-block;
+  align-self: flex-start;
+  max-width: 100%;
+  border: none;
+  border-radius: var(--r-md);
+  background: transparent;
+}
+.md-media-frame img,
+.md-media-frame video {
+  width: auto;
+  height: auto;
+  max-width: 100%;
+  max-height: 210px;
+  background: transparent;
+}
+.md-media-caption { max-width: 260px; }
+.media-open { padding-left: 0; padding-right: 0; text-decoration: underline; }

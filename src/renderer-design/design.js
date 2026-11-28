@@ -157,18 +157,27 @@ const HARMONY_LABELS = {
 
 // ── Auto-fix contraste ─────────────────────────────────────────────────────
 
-function findCompliantFgColors(bgHex, targetRatio = 4.5) {
+/**
+ * Couleurs de texte conformes les plus proches de celle choisie : même teinte et même
+ * saturation, luminosité ajustée. Partir de la teinte du fond proposait du noir et des
+ * gris sans rapport avec la couleur de texte (un rouge recevait des gris).
+ */
+function findCompliantFgColors(fgHex, bgHex, targetRatio = 4.5) {
+  const fgRgb = hexToRgb(fgHex);
   const bgRgb = hexToRgb(bgHex);
-  if (!bgRgb) return [];
-  const { h, s } = rgbToHsl(bgRgb);
-  const seen = new Set();
-  return Array.from({ length: 21 }, (_, i) => i * 5).map(testL => {
-    const testRgb = hslToRgb(h, s, testL);
-    return { hex: hslToHex(h, s, testL), ratio: contrastRatio(testRgb, bgRgb) };
-  }).filter(r => {
-    if (r.ratio < targetRatio || seen.has(r.hex)) return false;
-    seen.add(r.hex); return true;
-  }).slice(0, 6);
+  if (!fgRgb || !bgRgb) return [];
+  const { h, s, l } = rgbToHsl(fgRgb);
+  const kept = [];
+  Array.from({ length: 101 }, (_, testL) => ({
+    testL, hex: hslToHex(h, s, testL), ratio: contrastRatio(hslToRgb(h, s, testL), bgRgb),
+  }))
+    .filter(r => r.ratio >= targetRatio)
+    .sort((a, b) => Math.abs(a.testL - l) - Math.abs(b.testL - l))
+    .forEach(r => {
+      // Des luminosités voisines donnent des teintes indiscernables : on les espace
+      if (kept.length < 6 && kept.every(k => Math.abs(k.testL - r.testL) >= 4 && k.hex !== r.hex)) kept.push(r);
+    });
+  return kept.map(({ hex, ratio }) => ({ hex, ratio }));
 }
 
 // ── État global ────────────────────────────────────────────────────────────
@@ -464,7 +473,7 @@ function _updateContrast() {
   if (ratio >= 4.5) {
     fixContainer.innerHTML = '<span style="color:var(--green);font-size:12px;">✓ Déjà conforme AA</span>';
   } else {
-    const suggestions = findCompliantFgColors(ctBgHex.value, 4.5);
+    const suggestions = findCompliantFgColors(ctFgHex.value, ctBgHex.value, 4.5);
     fixContainer.innerHTML = suggestions.length === 0
       ? '<span style="color:var(--text3);font-size:12px;">Aucune suggestion trouvée</span>'
       : suggestions.map(s => `
@@ -534,6 +543,16 @@ document.getElementById('btn-scan-tokens').addEventListener('click', async () =>
     }
     document.getElementById('tokens-sources').style.display = _allTokens.length ? '' : 'none';
     _renderTokens('');
+    // Sans ce message, un scan vide ou refusé réaffichait l'invitation à scanner :
+    // le clic semblait sans effet
+    if (!_allTokens.length) {
+      const content = document.getElementById('tokens-content');
+      content.innerHTML = `<div class="empty-state"><div class="empty-icon">${result.ok ? '🗂' : '⚠'}</div><div class="empty-msg"></div></div>`;
+      // textContent : le message d'erreur peut contenir un chemin ou du texte arbitraire
+      content.querySelector('.empty-msg').textContent = result.ok
+        ? 'Aucun token trouvé dans le projet (variables CSS, SCSS, fichiers de thème JS/TS).'
+        : `Scan impossible : ${result.message || result.error || 'erreur inconnue'}`;
+    }
   } catch (err) {
     document.getElementById('tokens-content').innerHTML =
       `<div class="empty-state"><div class="empty-icon">⚠</div><div class="empty-msg">${err.message}</div></div>`;
@@ -650,10 +669,24 @@ function _renderExport() {
   document.getElementById('export-code').textContent = _generateExportCode(_exportFormat);
 }
 
+/**
+ * Nom de teinte lisible pour l'export (--blue-500 plutôt que --color-3B82F6-500).
+ * Bornes de teinte proches de celles de Tailwind ; faible saturation → gray.
+ */
+function _paletteName(hex) {
+  const rgb = hexToRgb(hex);
+  if (!rgb) return 'color';
+  const { h, s } = rgbToHsl(rgb);
+  if (s < 12) return 'gray';
+  const HUES = [[10, 'red'], [35, 'orange'], [48, 'amber'], [62, 'yellow'], [85, 'lime'], [150, 'green'],
+    [165, 'emerald'], [180, 'teal'], [195, 'cyan'], [210, 'sky'], [235, 'blue'], [250, 'indigo'],
+    [270, 'violet'], [290, 'purple'], [320, 'fuchsia'], [340, 'pink'], [355, 'rose'], [360, 'red']];
+  return HUES.find(([max]) => h <= max)[1];
+}
+
 function _generateExportCode(fmt) {
   if (!_palette) return '';
-  const hex  = _paletteHex.replace('#', '');
-  const name = `color-${hex}`;
+  const name = _paletteName(_paletteHex);
 
   if (fmt === 'css') {
     return `:root {\n${_palette.map(t => `  --${name}-${t.step}: ${t.hex};`).join('\n')}\n}`;

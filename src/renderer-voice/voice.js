@@ -54,6 +54,21 @@ async function _decode(raw) {
   }
 }
 
+// Sur du silence, Whisper invente une phrase qui boucle (« vous avez une question qui… »)
+// et met des dizaines de secondes à la produire. Un enregistrement dont aucune fenêtre de
+// 30 ms ne dépasse le bruit de fond d'un micro est donc traité comme « aucune parole ».
+const SILENCE_RMS = 0.008;
+function _isSilent(pcm) {
+  const win = 480; // 30 ms à 16 kHz
+  for (let start = 0; start < pcm.length; start += win) {
+    let sum = 0;
+    const end = Math.min(start + win, pcm.length);
+    for (let i = start; i < end; i++) sum += pcm[i] * pcm[i];
+    if (Math.sqrt(sum / (end - start)) >= SILENCE_RMS) return false;
+  }
+  return true;
+}
+
 bridge.onRequest(async ({ audio, model, preload, replyChannel }) => {
   const key = MODEL_IDS[model] ? model : 'base';
   try {
@@ -63,6 +78,7 @@ bridge.onRequest(async ({ audio, model, preload, replyChannel }) => {
       return;
     }
     const pcm = await _decode(audio);
+    if (_isSilent(pcm)) { bridge.sendReply(replyChannel, { text: '' }); return; }
     const transcriber = await _loadTranscriber(key);
     const out = await transcriber(pcm, { language, task: 'transcribe', chunk_length_s: 30, stride_length_s: 5 });
     bridge.sendReply(replyChannel, { text: (out.text || '').trim() });

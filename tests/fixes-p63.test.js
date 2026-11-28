@@ -17,9 +17,10 @@ const src  = fs.readFileSync(path.join(__dirname, '../src/renderer-visible/app.j
 describe('bandeau de plan — toutes les étapes', () => {
   it('le HTML prévoit une liste ordonnée d\'étapes', () => {
     const bar   = html.indexOf('id="active-plan"');
-    const list  = html.indexOf('<ol class="ap-steps">');
+    // Repliée par défaut (classe hidden) : la liste se déplie au clic sur le bandeau
+    const list  = html.indexOf('<ol class="ap-steps hidden">');
     const input = html.indexOf('id="input-wrapper"');
-    assert.ok(list !== -1, 'liste <ol class="ap-steps"> attendue');
+    assert.ok(list !== -1, 'liste <ol class="ap-steps hidden"> attendue');
     assert.ok(bar !== -1 && list > bar, 'liste dans le bandeau');
     assert.ok(list < input, 'bandeau toujours au-dessus de la zone de saisie');
   });

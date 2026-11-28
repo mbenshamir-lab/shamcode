@@ -122,6 +122,8 @@ async function browserScreenshot(args, guard, projectRoot, config = {}) {
     if (selector && !el) return { ok: false, error: `SÉLECTEUR_INTROUVABLE: ${selector}` };
     const unsaved = backupBeforeWrite(absPath, config);
     if (unsaved) return unsaved;
+    // Capture rangée dans un sous-dossier (« shots/accueil.png ») qui n'existe pas encore
+    fs.mkdirSync(path.dirname(absPath), { recursive: true });
     await (el || _page).screenshot(options);
     return { ok: true, path: relPath, absPath };
   } catch (e) {

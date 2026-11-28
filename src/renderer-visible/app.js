@@ -281,6 +281,10 @@ window.addEventListener('DOMContentLoaded', async () => {
   function _voiceErrorMessage(res) {
     if (res?.error === 'AUCUNE_PAROLE') return '🎤 Aucune parole détectée — réessaie en parlant plus près du micro.';
     if (res?.error === 'VOICE_DISABLED') return '🎤 La dictée est désactivée (Paramètres → Agent).';
+    // Un clic trop bref produit un fichier vide ou illisible : l'erreur du décodeur (en anglais) n'aide pas
+    if (res?.error === 'AUDIO_VIDE' || /decodeAudioData/.test(res?.detail || '')) {
+      return '🎤 Enregistrement trop court ou illisible — clique, parle, puis clique à nouveau pour arrêter.';
+    }
     return `🎤 Transcription impossible${res?.detail ? ' : ' + res.detail : '.'}`;
   }
 
@@ -322,10 +326,12 @@ window.addEventListener('DOMContentLoaded', async () => {
   window.harness.onVoiceProgress((p) => {
     if (!_micModelNoticeShown && p?.status === 'initiate') {
       _micModelNoticeShown = true;
-      _appendSystemMessage('⬇ Téléchargement du modèle vocal (première dictée uniquement, ~75 Mo)…');
+      // Les mêmes événements arrivent quand le modèle est lu depuis le cache : le message
+      // ne doit pas annoncer un téléchargement de 75 Mo à chaque lancement
+      _appendSystemMessage('⬇ Chargement du modèle vocal… (téléchargé une seule fois, ~75 Mo, puis lu depuis le cache)');
     }
     if (p?.status === 'progress_total' && typeof p.progress === 'number') {
-      btnMic.title = `Téléchargement du modèle vocal… ${Math.round(p.progress)} %`;
+      btnMic.title = `Chargement du modèle vocal… ${Math.round(p.progress)} %`;
     }
   });
 
@@ -640,6 +646,37 @@ window.addEventListener('DOMContentLoaded', async () => {
     modelPillLabel.textContent = name;
   }
 
+  // État réel de WebLLM : il vient des événements llm:status, pas de la config.
+  // Sans lui, l'en-tête affichait le texte brut anglais de WebLLM et le pied de la barre
+  // « Connecté » pendant tout le téléchargement du modèle.
+  let _webllmProgress = null; // dernier événement de progression ; null une fois prêt
+  let _webllmError    = null;
+
+  function _webllmStepLabel(text) {
+    const t = String(text || '');
+    if (/fetch|download/i.test(t)) return 'Téléchargement du modèle…';
+    if (/load|init|compil|shader/i.test(t)) return 'Chargement du modèle…';
+    return 'Préparation du modèle…';
+  }
+
+  /** Recouvre l'en-tête et le pied de la barre tant que WebLLM charge ou a échoué. */
+  function _showWebllmState() {
+    if (currentConfig?.model?.primary !== 'webllm' || _activeProviderOf(currentConfig)) return;
+    const profileEngine = document.getElementById('profile-engine');
+    if (_webllmProgress) {
+      const pct = Math.round((_webllmProgress.progress || 0) * 100);
+      engineLabel.textContent = `WebLLM ${pct}%`;
+      engineState.textContent = _webllmStepLabel(_webllmProgress.text);
+      engineState.title = _webllmProgress.text || '';
+      engineDot.className = 'engine-dot busy';
+      if (profileEngine) profileEngine.textContent = 'webllm · Chargement…';
+    } else if (_webllmError) {
+      engineState.textContent = `WebLLM : ${_webllmError.slice(0, 60)}`;
+      engineDot.className = 'engine-dot error';
+      if (profileEngine) profileEngine.textContent = 'webllm · Indisponible';
+    }
+  }
+
   try {
     currentConfig = await window.harness.getConfig();
     approvalMode   = currentConfig?.approvalMode   ?? true;
@@ -690,7 +727,8 @@ window.addEventListener('DOMContentLoaded', async () => {
     }
     // Badge MCP dans la sidebar
     const badgeMcp = document.getElementById('badge-mcp');
-    if (badgeMcp) {
+    // Un échec de connexion de la dernière tâche reste affiché (voir mcp_status)
+    if (badgeMcp && !_mcpRtFail) {
       const mcpCount = (cfg?.connectors || []).filter(c => c.enabled).length;
       badgeMcp.textContent = mcpCount > 0 ? `${mcpCount} actif${mcpCount > 1 ? 's' : ''}` : '—';
       badgeMcp.className   = 'snav-conn-badge' + (mcpCount > 0 ? ' snav-conn-on' : '');
@@ -700,6 +738,7 @@ window.addEventListener('DOMContentLoaded', async () => {
     // Profil bas de sidebar
     const profileEngine = document.getElementById('profile-engine');
     if (profileEngine) profileEngine.textContent = (active ? (active.name || active.id) : primary) + ' · ' + (hasKey ? 'Connecté' : 'Non configuré');
+    _showWebllmState();
   }
 
   // ── Model pill (déclarations remontées avant l'initialisation) ──────────────
@@ -908,6 +947,7 @@ window.addEventListener('DOMContentLoaded', async () => {
   let _chatTodoObjective = '';
   let _lastToolIntent  = '';   // intention du dernier outil (briefing du plan)
 let _lastToolName    = '';   // dernier outil exécuté (rendu des médias)
+let _lastToolArgs    = null; // ses arguments : tool_result ne les répète pas
 const _mediaCardSeen = new Set(); // évite de dupliquer une carte média
 
   // ── Plan actif épinglé au-dessus de la zone de saisie ──────────────────────
@@ -915,6 +955,9 @@ const _mediaCardSeen = new Set(); // évite de dupliquer une carte média
   const apObjectiveEl  = document.querySelector('#active-plan .ap-objective');
   const apProgressEl   = document.querySelector('#active-plan .ap-progress');
   const apStepsEl      = document.querySelector('#active-plan .ap-steps');
+  const apHeadEl       = document.querySelector('#active-plan .ap-head');
+  const apGoalTextEl   = document.querySelector('#active-plan .ap-goal-text');
+  let   _apGoalObjective = '';   // objectif de la tâche (moteur d'objectifs), prioritaire sur celui du plan
   let   _activePlan    = null;
   let   _apItems       = [];   // <li> des étapes affichées dans le bandeau
 
@@ -1333,6 +1376,7 @@ const _mediaCardSeen = new Set(); // évite de dupliquer une carte média
         // Ne pas effacer la div finish — le message stream doit rester visible
         if (event.tool !== 'finish') _clearStreamDiv();
         _lastToolName = event.tool || '';
+        _lastToolArgs = event.args || null;
         _lastToolIntent = event.intent || '';
         _activityStep(event.tool, event.args, event.intent);
         _tpAddExecStep(_toolLabel(event.tool, event.args));
@@ -1392,14 +1436,19 @@ const _mediaCardSeen = new Set(); // évite de dupliquer une carte média
         _stripPush('writes', event);
       } else if (event.type === 'mcp_status') {
         if (event.msg?.includes('connecté :')) _mcpRtOk++;
-        else if (event.msg?.includes('échec')) _mcpRtFail++;
+        else if (event.msg?.includes('échec')) {
+          _mcpRtFail++;
+          // Le badge est caché dans le panneau Connecteurs : sans ce message, l'échec passe inaperçu
+          _appendSystemMessage(`⚠ ${event.msg}`);
+        }
         _updateMcpBadge(_mcpRtOk, _mcpRtFail);
       } else if (event.type === 'finish') {
         _tpFinish(true);
         _finalizeChatTodo(true);
         _planPinHide();
         _stripCloseAll(true);
-        _mcpRtOk = 0; _mcpRtFail = 0; _updateMcpBadge(0, 0);
+        // Un échec reste affiché jusqu'à la tâche suivante (les compteurs repartent à son lancement)
+        if (!_mcpRtFail) _updateMcpBadge(0, 0);
         if (_tddMode) _updateTddPhase('refactor');
       } else if (event.type === 'tdd_phase') {
         _updateTddPhase(event.phase);
@@ -1412,7 +1461,7 @@ const _mediaCardSeen = new Set(); // évite de dupliquer une carte média
         _finalizeChatTodo(false);
         _planPinHide();
         _stripCloseAll(false);
-        _mcpRtOk = 0; _mcpRtFail = 0; _updateMcpBadge(0, 0);
+        if (!_mcpRtFail) _updateMcpBadge(0, 0);
       } else if (event.type === 'agents_missing') {
         _appendAgentsMissingHint();
       } else if (event.type === 'llm_usage') {
@@ -1455,17 +1504,24 @@ const _mediaCardSeen = new Set(); // évite de dupliquer une carte média
   try {
     window.harness.onLlmStatus((payload) => {
       if (payload.type === 'progress') {
-        const pct = Math.round((payload.progress || 0) * 100);
-        engineLabel.textContent = `WebLLM ${pct}%`;
-        engineState.textContent = payload.text?.slice(0, 30) || 'Chargement…';
-        engineDot.className = 'engine-dot busy';
+        _webllmProgress = payload;
+        _webllmError = null;
+        _showWebllmState();
       } else if (payload.ready) {
+        _webllmProgress = null;
+        _webllmError = null;
+        // Un autre moteur principal garde son propre affichage
+        if (currentConfig?.model?.primary !== 'webllm' || _activeProviderOf(currentConfig)) return;
         engineLabel.textContent = payload.model || 'WebLLM';
         engineState.textContent = 'Prêt (local)';
+        engineState.title = '';
         engineDot.className = 'engine-dot ready';
+        const profileEngine = document.getElementById('profile-engine');
+        if (profileEngine) profileEngine.textContent = 'webllm · Connecté';
       } else if (payload.ready === false) {
-        engineState.textContent = payload.error ? `WebLLM : ${payload.error.slice(0, 60)}` : 'WebLLM indisponible';
-        engineDot.className = 'engine-dot error';
+        _webllmProgress = null;
+        _webllmError = payload.error || 'indisponible';
+        _showWebllmState();
       }
     });
   } catch { /* ignoré */ }
@@ -1886,6 +1942,7 @@ const _mediaCardSeen = new Set(); // évite de dupliquer une carte média
     _clearWelcome();
     _tpReset();
     _mediaCardSeen.clear();   // une image régénérée doit réapparaître dans le fil
+    _apGoalObjective = '';    // l'objectif sera renvoyé par l'outil goal s'il est toujours actif
     // Réinitialiser le compteur de tokens pour la nouvelle session
     tokenCounter.classList.add('hidden');
     tokenCounter.textContent = '';
@@ -2122,6 +2179,8 @@ const _mediaCardSeen = new Set(); // évite de dupliquer une carte média
     el.className = 'message message-media';
     el.innerHTML = html;
     el.querySelector('.media-open')?.addEventListener('click', () => _openFile(relPath));
+    // Un chemin cité dans une sortie de commande peut ne pas exister : pas de vignette cassée
+    el.querySelector('img')?.addEventListener('error', () => el.remove());
     messagesEl.appendChild(el);
     el.scrollIntoView({ block: 'nearest', behavior: _scrollBehavior() });
     return true;
@@ -2129,13 +2188,24 @@ const _mediaCardSeen = new Set(); // évite de dupliquer une carte média
 
   const _MEDIA_TOOLS = new Set(['generate_image', 'generate_video', 'browser_screenshot', 'merge_videos']);
 
+  // Une image peut aussi naître d'une écriture (SVG) ou d'un script (graphique matplotlib) :
+  // sans cela elle restait dans le dossier de travail, invisible dans le fil.
+  const _MEDIA_WRITE_TOOLS = new Set(['write_file', 'move_file']);
+  const _MEDIA_SHELL_TOOLS = new Set(['run_shell']);
+
   /** Après un outil média, affiche le fichier produit sans attendre le résumé. */
   function _maybeAppendToolMedia(event) {
-    if (!_MEDIA_TOOLS.has(_lastToolName)) return;
+    const tool = _lastToolName;
+    if (!event.result?.ok) return;
+    if (!_MEDIA_TOOLS.has(tool) && !_MEDIA_WRITE_TOOLS.has(tool) && !_MEDIA_SHELL_TOOLS.has(tool)) return;
     const M = _mediaApi();
     if (!M) return;
 
-    const text  = [event.result?.content, event.result?.path, event.result?.file].filter(Boolean).join(' ');
+    const text = _MEDIA_WRITE_TOOLS.has(tool)
+      ? String(tool === 'move_file' ? (event.result.dest || _lastToolArgs?.dest || '') : (event.result.path || _lastToolArgs?.path || ''))
+      : _MEDIA_SHELL_TOOLS.has(tool)
+        ? String(event.result.stdout || '')
+        : [event.result?.content, event.result?.path, event.result?.file].filter(Boolean).join(' ');
     const found = M.findMediaPath(text);
     if (!found) return;
 
@@ -2352,8 +2422,18 @@ const _mediaCardSeen = new Set(); // évite de dupliquer une carte média
     if (!Array.isArray(trace)) return [];
     const WRITE_TOOLS = new Set(['write_file', 'replace_code', 'delete_file', 'move_file', 'batch_replace']);
     const seen = new Map(); // path → action (dernière action gagne)
+    // Écritures déléguées : les sous-agents et la boucle de correction rapportent leurs fichiers
+    // dans leur résultat, même en cas d'échec (ils ont pu écrire avant d'échouer)
+    const DELEGATED = { spawn_agent: 'modifiedFiles', spawn_parallel: 'modifiedFiles', orchestrate: 'modifiedFiles', fix_loop: 'modified_files' };
     for (const entry of trace) {
+      const reported = DELEGATED[entry?.tool] && entry.result?.[DELEGATED[entry.tool]];
+      if (Array.isArray(reported)) {
+        for (const p of reported) if (p) seen.set(String(p), 'edit');
+        continue;
+      }
       if (!entry?.tool || !WRITE_TOOLS.has(entry.tool)) continue;
+      // Écriture refusée (mode Plan, bloc introuvable, rejet) : le fichier n'a pas changé
+      if (entry.result?.ok === false) continue;
       const a = entry.args || {};
       const p = a.path || a.dest;
       if (!p) continue;
@@ -2581,14 +2661,38 @@ const _mediaCardSeen = new Set(); // évite de dupliquer une carte média
   // ── Bandeau « Plan » épinglé au-dessus de la zone de saisie ──────────────
   // Affiche l'objectif ET toutes les étapes pour suivre la progression ;
   // retiré dès que le plan est totalement exécuté.
+  // Replié sur une ligne pour laisser la place au chat ; la liste complète se déplie au clic.
+  function _planPinSetExpanded(expanded) {
+    if (!apHeadEl || !apStepsEl) return;
+    apStepsEl.classList.toggle('hidden', !expanded);
+    apHeadEl.setAttribute('aria-expanded', String(expanded));
+    apHeadEl.title = expanded ? 'Replier le plan' : 'Afficher les étapes du plan';
+    const chev = apHeadEl.querySelector('.ap-chevron');
+    if (chev) chev.textContent = expanded ? '▾' : '▸';
+  }
+  apHeadEl?.addEventListener('click', () => {
+    _planPinSetExpanded(apHeadEl.getAttribute('aria-expanded') !== 'true');
+    _planPinSync();
+  });
+  apHeadEl?.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); apHeadEl.click(); }
+  });
+
+  /** Objectif global du bandeau : celui de la tâche s'il existe, sinon celui du plan. */
+  function _planPinGoalSync() {
+    if (!apGoalTextEl) return;
+    const text = _apGoalObjective || _activePlan?.objective || '';
+    apGoalTextEl.textContent = text;
+    apGoalTextEl.title = text;
+    apGoalTextEl.parentElement?.classList.toggle('hidden', !text);
+  }
+
   function _planPinShow(plan) {
     if (!activePlanEl) return;
     _activePlan = plan || null;
     activePlanEl.classList.remove('hidden');
-    if (apObjectiveEl) {
-      apObjectiveEl.textContent = plan?.objective || 'Plan en cours';
-      apObjectiveEl.title = plan?.objective || '';
-    }
+    _planPinSetExpanded(false);
+    _planPinGoalSync();
 
     // Toutes les étapes, avec leur numéro et leur état
     _apItems = [];
@@ -2624,9 +2728,16 @@ const _mediaCardSeen = new Set(); // évite de dupliquer une carte média
     _apItems.forEach((li, i) => {
       li.className = 'ap-step-item ' + (i < done ? 'done' : i === done ? 'active' : 'pending');
     });
-    // La ligne courante reste visible si la liste défile
+    // Ligne repliée : l'étape en cours (l'objectif est affiché juste au-dessus)
+    if (apObjectiveEl) {
+      const step = _activePlan.steps?.[Math.min(done, Math.max(0, total - 1))] || '';
+      const label = done >= total && total ? 'Dernière étape terminée' : step;
+      apObjectiveEl.textContent = label || 'Plan en cours';
+      apObjectiveEl.title = label;
+    }
+    // La ligne courante reste visible si la liste dépliée défile
     const current = _apItems[Math.min(done, Math.max(0, total - 1))];
-    if (current && done < total) current.scrollIntoView({ block: 'nearest' });
+    if (current && done < total && !apStepsEl?.classList.contains('hidden')) current.scrollIntoView({ block: 'nearest' });
   }
 
   function _planPinHide() {
@@ -3454,8 +3565,9 @@ const _mediaCardSeen = new Set(); // évite de dupliquer une carte média
       const prev = bodyEl.querySelector('.sa-current');
       if (prev && prev.dataset.label) {
         const done = document.createElement('div');
-        done.className = 'subagent-step';
-        done.innerHTML = `<span class="sa-tick">✓</span>${_escHtml(prev.dataset.label)}`;
+        const failed = prev.dataset.failed === '1';
+        done.className = 'subagent-step' + (failed ? ' failed' : '');
+        done.innerHTML = `<span class="sa-tick">${failed ? '✗' : '✓'}</span>${_escHtml(prev.dataset.label)}`;
         bodyEl.insertBefore(done, prev);
         prev.remove();
         // Garder max 3 lignes archivées
@@ -3471,6 +3583,13 @@ const _mediaCardSeen = new Set(); // évite de dupliquer une carte média
       bodyEl.appendChild(cur);
       bodyEl.scrollIntoView({ behavior: _scrollBehavior() });
 
+    } else if (subEvent.type === 'tool_result') {
+      // Sans ce marquage, une étape en échec (fichier introuvable…) était cochée ✓
+      const cur = bodyEl.querySelector('.sa-current');
+      if (cur && subEvent.result?.ok === false) cur.dataset.failed = '1';
+    } else if (subEvent.type === 'note_user' && subEvent.level === 'error') {
+      // Raison lisible de l'arrêt (stagnation, boucle…) : affichée à la place du seul code
+      entry.stopMessage = subEvent.message;
     } else if (subEvent.type === 'parse_error') {
       // silencieux — retry transparent dans les sous-agents aussi
     }
@@ -3496,10 +3615,12 @@ const _mediaCardSeen = new Set(); // évite de dupliquer une carte média
       : '';
     const summaryText = result.ok
       ? `✓ ${roleLabel} · ${label} (${stepCount} étape${stepCount > 1 ? 's' : ''}${filesHint})`
-      : `✗ ${roleLabel} · ${result.error || 'Échec'}`;
+      // La tâche reste nommée : deux sous-agents d'un même rôle peuvent tourner en parallèle
+      : `✗ ${roleLabel} · ${label} — ${entry.stopMessage || result.message || result.error || 'Échec'}`;
 
     card.classList.add('subagent-card-done');
-    card.innerHTML = `<div class="subagent-done-row"><span class="subagent-done-text">${_escHtml(summaryText)}</span><span class="subagent-done-chevron">▸</span></div>`;
+    // title : la ligne est tronquée à une ligne, la raison complète reste lisible au survol
+    card.innerHTML = `<div class="subagent-done-row" title="${_escAttr(summaryText)}"><span class="subagent-done-text">${_escHtml(summaryText)}</span><span class="subagent-done-chevron">▸</span></div>`;
     const detailHtml = bodyEl.innerHTML;
     let expanded = false;
     card.querySelector('.subagent-done-row').addEventListener('click', () => {
@@ -3554,6 +3675,7 @@ const _mediaCardSeen = new Set(); // évite de dupliquer une carte média
         </div>
         <div class="goal-objective" data-goal-objective></div>
         <ul class="goal-criteria" data-goal-criteria></ul>
+        <div class="goal-plan" data-goal-plan hidden></div>
         <div class="goal-budget" data-goal-budget></div>
         <div class="goal-decisions" data-goal-decisions></div>
         <div class="goal-notice" data-goal-notice aria-live="polite" hidden></div>`;
@@ -3566,6 +3688,9 @@ const _mediaCardSeen = new Set(); // évite de dupliquer une carte média
 
     _goalCard.querySelector('[data-goal-status]').textContent = state.label;
     _goalCard.querySelector('[data-goal-objective]').textContent = goal.objective || '';
+    // Le bandeau du plan reprend l'objectif global tant qu'il est poursuivi
+    _apGoalObjective = ['active', 'blocked'].includes(goal.status || 'active') ? (goal.objective || '') : '';
+    _planPinGoalSync();
 
     const met = goal.criteria.filter(c => c.status === 'met').length;
     _goalCard.querySelector('[data-goal-criteria]').innerHTML = goal.criteria.map(c => {
@@ -3577,10 +3702,19 @@ const _mediaCardSeen = new Set(); // évite de dupliquer une carte média
         + '</li>';
     }).join('');
 
+    // Plan de l'objectif (goal plan) : sans lui, l'utilisateur ne voyait que le compteur
+    const planEl = _goalCard.querySelector('[data-goal-plan]');
+    const plan = Array.isArray(goal.plan) ? goal.plan : [];
+    planEl.hidden = plan.length === 0;
+    planEl.textContent = plan.length
+      ? `Plan : ${plan.map((s, i) => `${i + 1}. ${s.text}`).join(' · ')}`
+      : '';
+
     const budget = goal.budget || {};
+    // Le premier plan compte dans le quota : « réplans » laissait croire à une révision
     _goalCard.querySelector('[data-goal-budget]').textContent =
       `Critères ${met}/${goal.criteria.length} · ${budget.maxSteps ?? '?'} étapes max · `
-      + `${budget.maxFiles ?? '?'} fichiers · ${goal.replans ?? 0}/${budget.maxReplans ?? 0} réplans`;
+      + `${budget.maxFiles ?? '?'} fichiers · ${goal.replans ?? 0}/${budget.maxReplans ?? 0} plans`;
 
     const decisions = Array.isArray(goal.decisions) ? goal.decisions : [];
     const last = decisions[decisions.length - 1];
@@ -3681,6 +3815,14 @@ const _mediaCardSeen = new Set(); // évite de dupliquer une carte média
       row.classList.add(event.ok ? 'ok' : 'fail');
       const dot = row.querySelector('.orch-phase-dot');
       if (dot) dot.textContent = event.ok ? '✓' : '✕';
+      if (event.summary) row.title = event.summary;
+      // Une phase en échec arrête l'orchestration : sans la raison, l'utilisateur ne voit qu'un ✕
+      if (!event.ok && event.summary) {
+        const reason = document.createElement('div');
+        reason.className = 'orch-phase-reason';
+        reason.textContent = event.summary;
+        row.after(reason);
+      }
     }
     _orchState.doneCount++;
     _orchRefreshCounter();

@@ -38,7 +38,9 @@ function _buildSubContext(role, task, config, onEvent) {
   const subOnEvent = (event) => {
     // Collecter les fichiers modifiés pour les retourner dans le résultat
     if (event.type === 'write_preview' && event.path) modifiedFiles.add(event.path);
-    onEvent({ type: 'sub_agent_event', role, label: profile.label, color: profile.color, subEvent: event });
+    // `task` : l'interface retrouve la carte du sous-agent par rôle + tâche (deux sous-agents
+    // d'un même rôle peuvent tourner en parallèle). Sans lui, la carte restait vide.
+    onEvent({ type: 'sub_agent_event', role, task, label: profile.label, color: profile.color, subEvent: event });
   };
 
   return { profile, subConfig, subOnEvent, modifiedFiles };
@@ -50,7 +52,7 @@ function _buildSubContext(role, task, config, onEvent) {
  * modifiedFiles reste renseigné, un sous-agent peut échouer après avoir écrit.
  */
 function _subResult(role, result, modifiedFiles) {
-  if (!result.ok) return { ok: false, role, error: result.error || 'SOUS_AGENT_ÉCHOUÉ', modifiedFiles };
+  if (!result.ok) return { ok: false, role, error: result.error || 'SOUS_AGENT_ÉCHOUÉ', ...(result.message ? { message: result.message } : {}), modifiedFiles };
   return { ok: true, role, summary: result.summary || 'Sous-tâche terminée.', modifiedFiles };
 }
 
@@ -88,11 +90,11 @@ async function spawnAgent({ role, task }, config, onEvent, projectRoot) {
       onEvent:     subOnEvent,
     });
     const files = [...modifiedFiles];
-    onEvent({ type: 'sub_agent_done', role, label: profile.label, color: profile.color, result, modifiedFiles: files });
+    onEvent({ type: 'sub_agent_done', role, task, label: profile.label, color: profile.color, result, modifiedFiles: files });
     return _subResult(role, result, files);
   } catch (err) {
     const result = { ok: false, error: err.message };
-    onEvent({ type: 'sub_agent_done', role, label: profile.label, color: profile.color, result, modifiedFiles: [] });
+    onEvent({ type: 'sub_agent_done', role, task, label: profile.label, color: profile.color, result, modifiedFiles: [] });
     return { ok: false, error: err.message };
   }
 }
@@ -134,11 +136,11 @@ async function spawnParallel({ agents }, config, onEvent, projectRoot) {
     return runAgent({ task, projectRoot, config: subConfig, signal: config._signal, llmGenerate, onEvent: subOnEvent })
       .then(result => {
         const files = [...modifiedFiles];
-        onEvent({ type: 'sub_agent_done', role, label: profile.label, color: profile.color, result, modifiedFiles: files });
+        onEvent({ type: 'sub_agent_done', role, task, label: profile.label, color: profile.color, result, modifiedFiles: files });
         return _subResult(role, result, files);
       })
       .catch(err => {
-        onEvent({ type: 'sub_agent_done', role, label: PROFILES[role].label, color: PROFILES[role].color, result: { ok: false, error: err.message }, modifiedFiles: [] });
+        onEvent({ type: 'sub_agent_done', role, task, label: PROFILES[role].label, color: PROFILES[role].color, result: { ok: false, error: err.message }, modifiedFiles: [] });
         return { ok: false, role, error: err.message };
       });
   });

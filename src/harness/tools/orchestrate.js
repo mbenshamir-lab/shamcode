@@ -158,7 +158,8 @@ async function orchestrate({ objective, phases } = {}, config, onEvent, projectR
       for (const f of r.modifiedFiles || []) allFiles.add(f);
     }
 
-    const summary = results.map(r => r.ok ? `${r.role} : ${r.summary}` : `${r.role} : ÉCHEC — ${r.error}`).join(' | ');
+    // La phrase d'arrêt dit pourquoi (« 6 étapes sans progrès… ») ; le code seul ne le dit pas
+    const summary = results.map(r => r.ok ? `${r.role} : ${r.summary}` : `${r.role} : ÉCHEC — ${r.message || r.error}`).join(' | ');
     previous.push({ index: phaseIndex, mode, summary });
 
     onEvent({

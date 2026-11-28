@@ -42,7 +42,7 @@ const FAMILIES = {
   ],
   git: ['git_create_branch', 'git_commit'],
   media: ['generate_image', 'generate_video', 'merge_videos', 'generate_speech', 'list_speech_voices'],
-  agents: ['spawn_agent', 'spawn_parallel', 'enable_collaboration', 'post_message', 'read_messages'],
+  agents: ['spawn_agent', 'spawn_parallel', 'orchestrate', 'enable_collaboration', 'post_message', 'read_messages'],
   configuration: ['add_rule', 'delete_rule', 'install_skill', 'remove_skill'],
   design: ['generate_palette', 'read_design_tokens'],
 };

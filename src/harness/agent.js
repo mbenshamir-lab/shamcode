@@ -299,6 +299,7 @@ async function runAgent({ task, llmGenerate, projectRoot, config = {}, onEvent =
     run_shell:    'run_shell    — args: { "command": "..." }  — exécute une commande (activé)',
     spawn_agent:          'spawn_agent          — args: { "role": "refactorer|test-writer|debugger|doc-writer|analyzer", "task": "..." }  — délègue à un sous-agent spécialisé',
     spawn_parallel:       'spawn_parallel       — args: { "agents": [{"role": "...", "task": "..."}, ...] }  — lance plusieurs sous-agents en parallèle (tâches indépendantes) ; partage automatiquement le bus de messages',
+    orchestrate:          'orchestrate          — args: { "objective": "...", "phases": [{"mode": "sequential|parallel", "agents": [{"role": "...", "task": "..."}]}] }  — enchaîne des phases de sous-agents (max 6 phases, 4 agents par phase parallèle, 1 en séquentiel) ; chaque phase reçoit le bilan des précédentes, un échec arrête la suite',
     ask_user:             'ask_user             — args: { "question": "...", "context"?: "...", "suggestions"?: ["option A","option B","option C"] }  — demande une clarification à l\'utilisateur AVANT d\'agir ; suggestions = choix proposés (optionnel)',
     note_user:            'note_user            — args: { "message": "...", "level"?: "info|warn|error" }  — signale une trouvaille ou situation notable PENDANT l\'exécution (bug découvert, incohérence, point d\'attention, décision importante) pour attirer l\'attention de l\'utilisateur sans bloquer la tâche',
     notify_user:          'notify_user          — args: { "title": "...", "body": "..." }  — envoie une notification système à l\'utilisateur (notification Windows) ; réservé aux tâches planifiées pour signaler un résultat important',
@@ -371,7 +372,8 @@ async function runAgent({ task, llmGenerate, projectRoot, config = {}, onEvent =
     toolNames.push('call_api');
     toolNames.push('browser_open', 'browser_navigate', 'browser_screenshot', 'browser_click', 'browser_type', 'browser_get_text', 'browser_get_content', 'browser_get_dom', 'browser_select', 'browser_check', 'browser_key', 'browser_new_tab', 'browser_list_tabs', 'browser_switch_tab', 'browser_scroll', 'browser_wait', 'browser_close');
     if (config.enableShell) toolNames.push('browser_evaluate');
-    toolNames.push('spawn_agent', 'spawn_parallel');
+    // orchestrate était appelable mais absent du catalogue : le modèle ne pouvait pas le connaître
+    toolNames.push('spawn_agent', 'spawn_parallel', 'orchestrate');
     toolNames.push('enable_collaboration');
     if (config._sharedBus) toolNames.push('post_message', 'read_messages');
     if ((config.customProviders || []).some(p => p.apiKey && p.baseUrl)) {
@@ -868,7 +870,8 @@ async function runAgent({ task, llmGenerate, projectRoot, config = {}, onEvent =
     logger.event(session.id, 'run_stopped', { error, steps: trace.length, ..._counters(), stagnation_stops: _stagnationStops });
     onEvent({ type: 'note_user', level: 'error', message });
     _cleanup();
-    const stopped = { ok: false, error, trace, sessionId: session.id };
+    // message : la phrase lisible, reprise par l'orchestration à la place du code
+    const stopped = { ok: false, error, message, trace, sessionId: session.id };
     if (!isSubAgent) updateSession(sessionPath, { steps: trace, result: stopped, scratchpad: scratchpad.toJSON() });
     return stopped;
   };
@@ -1444,7 +1447,7 @@ async function runAgent({ task, llmGenerate, projectRoot, config = {}, onEvent =
   }
 
   logger.event(session.id, 'run_max_steps', { steps: trace.length, maxSteps, ..._counters() });
-  const failResult = { ok: false, error: 'MAX_STEPS_ATTEINT', trace, sessionId: session.id };
+  const failResult = { ok: false, error: 'MAX_STEPS_ATTEINT', message: `Limite de ${maxSteps} étapes atteinte avant la fin de la tâche.`, trace, sessionId: session.id };
   if (!isSubAgent && sessionPath) updateSession(sessionPath, { steps: trace, result: failResult, scratchpad: scratchpad.toJSON() });
   return failResult;
 }

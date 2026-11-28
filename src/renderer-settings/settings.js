@@ -3,6 +3,10 @@
 
 let currentConfig = {};
 
+// Hors du gestionnaire d'initialisation : _fillSettings l'utilise avant que la ligne
+// de déclaration soit atteinte, et l'erreur arrêtait toute l'initialisation de la fenêtre.
+const _NO_TOKEN = '<div class="sm-skills-empty">Aucun token configuré.</div>';
+
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
 function _deepMerge(base, patch) {
@@ -830,7 +834,6 @@ window.addEventListener('DOMContentLoaded', async () => {
   });
 
   // ── Tokens API REST ───────────────────────────────────────────────────────
-  const _NO_TOKEN = '<div class="sm-skills-empty">Aucun token configuré.</div>';
 
   // Les valeurs enregistrées ne sont pas renvoyées à cette fenêtre : champ vide = inchangé.
   function _tokenRow(name, { saved = false, hosts = [] } = {}) {

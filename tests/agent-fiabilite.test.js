@@ -245,6 +245,16 @@ describe('sous-agents', () => {
     assert.equal(r.error, 'ORCHESTRATION_ÉCHOUÉE');
     assert.ok(r.summary.includes('LLM_ERREUR'));
   });
+
+  it('orchestrate : la phase en échec donne la raison en clair, pas le code', async () => {
+    let n = 0;
+    const llm = async () => JSON.stringify({ tool: 'read_file', args: { path: `absent-${n++}.js` } });
+    const r = await orchestrate({ objective: 'o', phases: [{ agents: [{ role: 'analyzer', task: 't' }] }] },
+      { _llmGenerate: llm, maxSteps: 2 }, () => {}, project({ 'a.js': 'x\n' }));
+    assert.equal(r.ok, false);
+    assert.match(r.summary, /analyzer : ÉCHEC — (Limite de \d+ étapes|Tâche arrêtée)/);
+    assert.doesNotMatch(r.summary, /MAX_STEPS_ATTEINT|STAGNATION_DÉTECTÉE/);
+  });
 });
 
 describe('fin de run — ressources et session', () => {

@@ -32,6 +32,8 @@ async function generateImage(args, guard, projectRoot, config) {
     const unsaved = backupBeforeWrite(outPath, config);
     if (unsaved) return unsaved;
 
+    // « assets/logo.png » : le dossier n'existe souvent pas encore (ENOENT sinon)
+    fs.mkdirSync(path.dirname(outPath), { recursive: true });
     if (imgData.base64) {
       fs.writeFileSync(outPath, Buffer.from(imgData.base64, 'base64'));
     } else if (imgData.url) {

@@ -87,6 +87,24 @@ describe('_extractModifiedFiles', () => {
     assert.equal(result.length, 3);
   });
 
+  it('ignore une écriture refusée (mode Plan, bloc introuvable)', () => {
+    const trace = [
+      { step: 1, tool: 'replace_code', args: { path: 'math.js' }, result: { ok: false, error: 'OUTIL_HORS_PERIMETRE' } },
+      { step: 2, tool: 'write_file',   args: { path: 'b.js' },    result: { ok: true } },
+    ];
+    assert.deepEqual(_extractModifiedFiles(trace), [{ path: 'b.js', action: 'edit' }]);
+  });
+
+  it('compte les fichiers écrits par les sous-agents, l\'orchestration et fix_loop', () => {
+    const trace = [
+      { step: 1, tool: 'orchestrate',  args: {}, result: { ok: true,  modifiedFiles: ['math.js'] } },
+      { step: 2, tool: 'spawn_agent',  args: {}, result: { ok: false, modifiedFiles: ['a.js'] } },
+      { step: 3, tool: 'fix_loop',     args: {}, result: { ok: true,  modified_files: ['b.js'] } },
+      { step: 4, tool: 'spawn_parallel', args: {}, result: { ok: true } },
+    ];
+    assert.deepEqual(_extractModifiedFiles(trace).map(f => f.path), ['math.js', 'a.js', 'b.js']);
+  });
+
   it('ignore les entrées sans args.path', () => {
     const trace = [
       { step: 1, tool: 'write_file', args: {} },
