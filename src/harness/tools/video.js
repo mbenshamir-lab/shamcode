@@ -29,7 +29,7 @@ async function generateVideo(args, guard, projectRoot, config) {
   }
 
   try {
-    const videoData = await _customVideoGenerate(args, cp.apiKey, cp.baseUrl, cp.model);
+    const videoData = await _customVideoGenerate(args, cp.apiKey, cp.baseUrl, _videoModel(cp));
 
     const unsaved = backupBeforeWrite(outPath, config);
     if (unsaved) return unsaved;
@@ -63,6 +63,22 @@ function _getCustomProvider(name, config) {
   return (config?.customProviders || []).find(p => String(p.name || '').toLowerCase() === wanted) || null;
 }
 
+// Le modèle enregistré sur un fournisseur est celui du chat : l'envoyer à /videos
+// échoue quand le fournisseur a un modèle vidéo dédié.
+function _videoModel(cp) {
+  const re = /video/i;
+  if (re.test(cp.model || '')) return cp.model;
+  return (cp.availableModels || []).filter(m => re.test(m)).pop() || cp.model;
+}
+
+// Agnes suit ses tâches sur /agnesapi?video_id=…, hors du préfixe /v1.
+function _statusUrl(base, videoId, model) {
+  const u = new URL(base);
+  if (!/(^|\.)agnes-ai\.com$/i.test(u.hostname)) return `${base}/videos/${videoId}`;
+  const query = new URLSearchParams({ video_id: String(videoId), ...(model ? { model_name: model } : {}) });
+  return `${u.origin}/agnesapi?${query}`;
+}
+
 // ── Fournisseur générique (API OpenAI Videos-compatible, 3 patterns de réponse) ─
 
 async function _customVideoGenerate(args, key, baseUrl, defaultModel) {
@@ -88,7 +104,7 @@ async function _customVideoGenerate(args, key, baseUrl, defaultModel) {
   const videoId = res.video_id || res.id || res.task_id;
   if (videoId) {
     return _poll(async () => {
-      const r = await _jsonGet(`${base}/videos/${videoId}`, { 'Authorization': `Bearer ${key}` });
+      const r = await _jsonGet(_statusUrl(base, videoId, body.model), { 'Authorization': `Bearer ${key}` });
       const status = String(r.status || r.state || '');
       if (['completed', 'succeeded', 'done', 'success'].includes(status.toLowerCase())) {
         const url = r.url || r.assets?.video || r.output?.[0] || r.data?.[0]?.url;

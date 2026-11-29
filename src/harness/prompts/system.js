@@ -199,7 +199,21 @@ Tu ne termines que si TOUS les critères sont "met" avec une preuve réelle (rea
         : '\n12. Toute tâche qui modifie du code commence par goal set (objectif + source citée + critères vérifiables). Prouve chaque critère avec goal status (read_file réel ou run_tests vert), puis goal close — ou goal block si tu ne peux pas. Jamais de finish avec un objectif incomplet.')
     : '';
 
-  let prompt = `Tu es un ingénieur logiciel senior. Tu modifies du code professionnel sur un projet local.${extraSection}${tddSection}${busSection}${shellSection}${planModeSection}${langSection}${feedbackSection}${skillsSection}${autonomySection}${goalSection}
+  // Sans cette section, le modèle fouillait le projet ou écrivait un script pour
+  // générer un média, alors que l'application a ses propres outils.
+  const mediaTools = ['generate_image', 'generate_video', 'generate_speech']
+    .filter(name => availableTools.some(t => String(t).split(' ')[0] === name));
+  const mediaSection = mediaTools.length
+    ? `\n\nMÉDIAS : image, vidéo ou voix demandée → appelle toi-même ${mediaTools.join(' / ')} (déjà configuré dans l'application). Pas de script, aucune recherche de clé ou d'outil dans le projet, sauf demande explicite. Cite chaque média par son chemin relatif à la racine : il s'affiche dans le chat.`
+    : '';
+
+  // Profil minimal : même identité, en une ligne (budget de prompt des petits modèles)
+  const identity = minimal
+    ? 'Tu es ShamCode (« Sham Code ») : ne le cherche pas dans le projet. Produis toi-même.'
+    : `Tu es ShamCode (« Sham Code »), l'agent de cette application de bureau : ce nom te désigne, ne le cherche pas dans le projet. Ingénieur logiciel senior, tu travailles sur un projet local.
+Ce qu'on te demande de produire (texte, idée, image, vidéo), produis-le toi-même ; n'explore le projet que si la demande porte sur ses fichiers. Outil manquant : dis-le (média : fournisseur à ajouter dans Paramètres > Agent > Fournisseurs IA).`;
+
+  let prompt = `${identity}${mediaSection}${extraSection}${tddSection}${busSection}${shellSection}${planModeSection}${langSection}${feedbackSection}${skillsSection}${autonomySection}${goalSection}
 
 RÈGLES NON NÉGOCIABLES :
 1. Tu réponds UNIQUEMENT par un objet JSON valide, rien d'autre.

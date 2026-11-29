@@ -71,5 +71,24 @@
     return m[0].replace(/[.,;:!?)]+$/, '');
   }
 
-  global.ShamMedia = { EXT, kindOf, safeRel, fileUrl, findMediaPath };
+  /**
+   * Ramène les chemins de médias absolus du projet à leur forme relative : sans cela
+   * ils sont refusés (ou coupés à l'apostrophe d'un dossier) et rien ne s'affiche.
+   * @param {string} text
+   * @param {string} projectRoot
+   * @returns {string}
+   */
+  function relativize(text, projectRoot) {
+    const parts = String(projectRoot || '').split(/[\\/]+/).filter(Boolean)
+      .map(p => p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+    if (!parts.length) return String(text || '');
+    const lead = /^[\\/]/.test(projectRoot) ? '[\\\\/]+' : '';
+    const re = new RegExp(
+      `(?:file:///)?${lead}${parts.join('[\\\\/]+')}[\\\\/]+(?=[^\\s"'<>|]*\\.(?:${Object.keys(EXT).join('|')})(?![a-z0-9]))`,
+      'gi',
+    );
+    return String(text || '').replace(re, '');
+  }
+
+  global.ShamMedia = { EXT, kindOf, safeRel, fileUrl, findMediaPath, relativize };
 })(typeof window !== 'undefined' ? window : globalThis);

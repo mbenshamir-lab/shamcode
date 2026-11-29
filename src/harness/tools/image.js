@@ -27,7 +27,7 @@ async function generateImage(args, guard, projectRoot, config) {
   }
 
   try {
-    const imgData = await _customImageGenerate(args, cp.apiKey, cp.baseUrl, cp.model);
+    const imgData = await _customImageGenerate(args, cp.apiKey, cp.baseUrl, _imageModel(cp));
 
     const unsaved = backupBeforeWrite(outPath, config);
     if (unsaved) return unsaved;
@@ -61,6 +61,14 @@ function _getCustomProvider(name, config) {
   // ne doit pas casser la recherche dans customProviders.
   const wanted = String(name || '').toLowerCase();
   return (config?.customProviders || []).find(p => String(p.name || '').toLowerCase() === wanted) || null;
+}
+
+// Le modèle enregistré sur un fournisseur est celui du chat : l'envoyer à
+// /images/generations échoue quand le fournisseur a un modèle d'image dédié.
+function _imageModel(cp) {
+  const re = /image|dall-e/i;
+  if (re.test(cp.model || '')) return cp.model;
+  return (cp.availableModels || []).filter(m => re.test(m)).pop() || cp.model;
 }
 
 // ── Fournisseur générique OpenAI-compatible (/images/generations) ─────────────

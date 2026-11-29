@@ -838,9 +838,17 @@ window.addEventListener('DOMContentLoaded', async () => {
     return item;
   }
 
-  function _renderModelGroups(primaryEngine, primaryModels, secondaryProviders) {
+  // Un modèle d'image ou de vidéo ne sait pas converser : le choisir ici faisait
+  // échouer chaque message (HTTP 400). La génération le sélectionne elle-même.
+  function _chatModels(models) {
+    return (models || []).filter(id => !/image|video|dall-e/i.test(id));
+  }
+
+  function _renderModelGroups(primaryEngine, allPrimaryModels, secondaryProviders) {
     modelDropdownList.innerHTML = '';
-    const hasSecondary = (secondaryProviders || []).some(p => p.availableModels?.length);
+    const primaryModels = _chatModels(allPrimaryModels);
+    const hasSecondary = (secondaryProviders || []).some(p => _chatModels(p.availableModels).length);
+    let hidden = allPrimaryModels.length - primaryModels.length;
     let totalCount = primaryModels.length;
 
     const activeprimary = currentConfig?.model?.engines?.[primaryEngine]?.model;
@@ -867,14 +875,16 @@ window.addEventListener('DOMContentLoaded', async () => {
     });
 
     (secondaryProviders || []).forEach(prov => {
-      if (!prov.availableModels?.length) return;
-      totalCount += prov.availableModels.length;
+      const models = _chatModels(prov.availableModels);
+      hidden += (prov.availableModels?.length || 0) - models.length;
+      if (!models.length) return;
+      totalCount += models.length;
       const h = document.createElement('div');
       h.className = 'model-dropdown-group-header';
       h.textContent = prov.name;
       modelDropdownList.appendChild(h);
       const activeSec = activeProv === prov.id ? prov.model : null;
-      prov.availableModels.forEach(id => {
+      models.forEach(id => {
         const item = _makeModelItem(id, async () => {
           const providers = (currentConfig.customProviders || []).map(p => p.id === prov.id ? { ...p, model: id } : p);
           // activeProvider : le moteur choisi passe réellement en tête de chaîne
@@ -892,6 +902,12 @@ window.addEventListener('DOMContentLoaded', async () => {
 
     if (modelDropdownCount) modelDropdownCount.textContent = `${totalCount} modèle${totalCount > 1 ? 's' : ''}`;
     if (!totalCount) modelDropdownList.innerHTML = '<div class="model-dropdown-empty">Aucun modèle disponible — chargez depuis Paramètres → Modèle ↻</div>';
+    if (hidden) {
+      const note = document.createElement('div');
+      note.className = 'model-dropdown-empty';
+      note.textContent = 'Modèles image et vidéo masqués : demandez simplement une image ou une vidéo dans le chat.';
+      modelDropdownList.appendChild(note);
+    }
   }
 
   // Compat : appelé depuis les anciens chemins
@@ -1953,7 +1969,7 @@ const _mediaCardSeen = new Set(); // évite de dupliquer une carte média
     const attachSuffix = _attachedFiles.length
       ? ` *(${_attachedFiles.length} fichier${_attachedFiles.length > 1 ? 's' : ''} joint${_attachedFiles.length > 1 ? 's' : ''})*`
       : '';
-    _appendUserMessage(rawTask + attachSuffix);
+    _appendUserMessage(rawTask + attachSuffix, _attachedImages);
     // Copie avant nettoyage : _clearAttachments() vide le tableau, et les images
     // doivent partir avec le run (elles étaient systématiquement perdues).
     const runImages = _attachedImages.map(({ name, base64, mimeType }) => ({ name, base64, mimeType }));
@@ -2078,13 +2094,31 @@ const _mediaCardSeen = new Set(); // évite de dupliquer une carte média
     setTimeout(() => hint.remove(), 5000);
   }
 
-  function _appendUserMessage(text) {
+  function _appendUserMessage(text, images = []) {
     const div = document.createElement('div');
     div.className = 'message message-user';
     div.style.whiteSpace = 'pre-wrap';
     div.textContent = text;
+    for (const image of images) {
+      const img = document.createElement('img');
+      img.className = 'msg-user-image';
+      img.src = `data:${image.mimeType};base64,${image.base64}`;
+      img.alt = image.name;
+      div.appendChild(img);
+    }
     _appendToChat(div);
   }
+
+  // Un média cité mais absent laissait un lecteur vide, illisible : on le dit en clair.
+  // L'événement « error » d'un média ne remonte pas, d'où l'écoute en capture.
+  messagesEl.addEventListener('error', (e) => {
+    const box = e.target.closest?.('.message-agent .md-media');
+    if (!box) return;
+    const note = document.createElement('span');
+    note.className = 'md-media-missing';
+    note.textContent = `⚠ Média illisible ou introuvable : ${box.querySelector('.media-open')?.dataset.path || ''}`;
+    box.replaceWith(note);
+  }, true);
 
   // Coloration syntaxique légère — tokenise sans dépendance externe
   function _highlight(code, lang) {
@@ -2118,12 +2152,25 @@ const _mediaCardSeen = new Set(); // évite de dupliquer une carte média
 
   /** Transforme les chemins de fichiers d'un fragment de texte en liens cliquables. */
   function _linkifyText(text) {
-    // Markdown image : ![alt](chemin) → média si le chemin est un média du projet.
-    const withMedia = String(text).replace(
-      /!\[([^\]]*)\]\(([^)]+)\)/g,
-      (match, alt, p) => _mediaElement(p, alt) || match,
-    );
-    return withMedia.replace(_FILE_LINK_RE, (match, filePath, line) => {
+    const M = _mediaApi();
+    const source = M ? M.relativize(text, currentConfig?.projectRoot) : String(text);
+    // ![alt](chemin) ou [libellé](chemin) → média si le chemin est un média du projet.
+    // Le HTML produit ne doit pas repasser par la détection de fichiers : elle
+    // réécrivait les chemins contenus dans ses attributs et cassait le média.
+    const out = [];
+    let last = 0;
+    for (const m of source.matchAll(/!?\[([^\]]*)\]\(([^)]+)\)/g)) {
+      const media = _mediaElement(m[2], m[1]);
+      if (!media) continue;
+      out.push(_linkifyPaths(source.slice(last, m.index)), media);
+      last = m.index + m[0].length;
+    }
+    out.push(_linkifyPaths(source.slice(last)));
+    return out.join('');
+  }
+
+  function _linkifyPaths(text) {
+    return text.replace(_FILE_LINK_RE, (match, filePath, line) => {
       const media = _mediaElement(filePath);
       if (media) return media;
       const pathAttr = _escAttr(filePath);
@@ -2181,6 +2228,7 @@ const _mediaCardSeen = new Set(); // évite de dupliquer une carte média
     el.querySelector('.media-open')?.addEventListener('click', () => _openFile(relPath));
     // Un chemin cité dans une sortie de commande peut ne pas exister : pas de vignette cassée
     el.querySelector('img')?.addEventListener('error', () => el.remove());
+    el.querySelector('video')?.addEventListener('error', () => el.remove());
     messagesEl.appendChild(el);
     el.scrollIntoView({ block: 'nearest', behavior: _scrollBehavior() });
     return true;
@@ -2206,7 +2254,7 @@ const _mediaCardSeen = new Set(); // évite de dupliquer une carte média
       : _MEDIA_SHELL_TOOLS.has(tool)
         ? String(event.result.stdout || '')
         : [event.result?.content, event.result?.path, event.result?.file].filter(Boolean).join(' ');
-    const found = M.findMediaPath(text);
+    const found = M.findMediaPath(M.relativize(text, currentConfig?.projectRoot));
     if (!found) return;
 
     const rel = M.safeRel(found);
@@ -4516,6 +4564,14 @@ const _mediaCardSeen = new Set(); // évite de dupliquer une carte média
     _chatHistory = [];   // sinon le contexte de l'ancien sujet est réinjecté
     _updateContextBadge();
     if (s.task) _appendUserMessage(s.task);
+    // Les médias produits pendant la session reviennent dans le fil avec elle
+    _mediaCardSeen.clear();
+    for (const step of s.steps || []) {
+      if (!_MEDIA_TOOLS.has(step.tool)) continue;
+      _lastToolName = step.tool;
+      _lastToolArgs = step.args || null;
+      _maybeAppendToolMedia(step);
+    }
     if (s.result?.summary) {
       _appendAgentMessage(`✓ ${s.result.summary}`);
     } else if (s.result?.error) {

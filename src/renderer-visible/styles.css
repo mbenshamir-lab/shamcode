@@ -5454,7 +5454,7 @@ body[data-density="spacious"] { font-size: var(--fs-base, 14px); line-height: va
 .btn-send-primary:hover:not(:disabled) { background: var(--text-muted); }
 
 /* Médias : moitié de l'ancienne taille, cadre ajusté au format réel du média */
-.md-media { max-width: 260px; }
+.md-media { max-width: 420px; }
 .md-media-frame {
   display: inline-block;
   align-self: flex-start;
@@ -5468,8 +5468,16 @@ body[data-density="spacious"] { font-size: var(--fs-base, 14px); line-height: va
   width: auto;
   height: auto;
   max-width: 100%;
-  max-height: 210px;
+  max-height: 420px;
   background: transparent;
 }
-.md-media-caption { max-width: 260px; }
+.md-media-caption { max-width: 420px; }
+.md-media-missing { display: block; color: var(--text-muted); font-size: var(--text-2xs); }
+.msg-user-image {
+  display: block;
+  max-width: min(320px, 100%);
+  max-height: 240px;
+  margin-top: 8px;
+  border-radius: var(--r-md);
+}
 .media-open { padding-left: 0; padding-right: 0; text-decoration: underline; }

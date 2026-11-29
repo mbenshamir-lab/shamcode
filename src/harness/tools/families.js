@@ -57,7 +57,7 @@ const TRIGGERS = {
   web: /\b(url|uri|http|https|api|endpoint|requ[êe]te|documentation|doc|internet|web|scrap)\b/i,
   navigateur: /\b(navigateur|browser|site|page|clic|clique|cliquer|formulaire|screenshot|capture|[ée]cran|onglet|connexion|login|s'inscrire|remplir)\b/i,
   git: /\b(git|commit|branche|branch|merge|push|pull|repo|d[ée]p[ôo]t)\b/i,
-  media: /\b(vid[ée]o|video|image|images|audio|voix|speech|narration|mp4|png|jpe?g|g[ée]n[èe]re|g[ée]n[ée]rer)\b/i,
+  media: /\b(vid[ée]os?|images?|photos?|illustrations?|logos?|audio|voix|speech|narration|mp4|png|jpe?g|g[ée]n[èe]res?|g[ée]n[ée]r(?:er|ez|ons|ation)|generate|dessine[rsz]?)\b/i,
   agents: /\b(sous-agent|subagent|agent|agents|d[ée]l[èe]gue|d[ée]l[ée]guer|parall[èe]le|multi-agent)\b/i,
   configuration: /\b(r[èe]gle|retiens|souviens|souvenir|d[ée]sormais|dor[ée]navant|d[ée]sactive|installe|module|skill|expert|comportement)\b/i,
   design: /\b(palette|couleur|couleurs|color|colors|design|token|tokens|th[eè]me|th[ée]mes|accessibilit[eé]|wcag|contraste|typographie|typography|police|spacing|espacement|ui|ux|variable|custom.propert)\b/i,
@@ -70,7 +70,8 @@ const HEAVY = new Set(['navigateur', 'media', 'agents']);
 // Termes non ambigus : leur présence seule justifie la famille, même sans second signal.
 const STRONG = {
   navigateur: /\b(navigateur|browser|screenshot|onglet|formulaire|browser_)/i,
-  media: /\b(vid[ée]o|video|mp4|audio|narration|speech|voix|voice|merge_videos)/i,
+  // « crée un logo » : un verbe de production suivi d'un nom de média suffit aussi
+  media: /\b(vid[ée]o|video|mp4|audio|narration|speech|voix|voice|merge_videos|dessine)|\b(g[ée]n[èée]r|cr[ée]|produi|fais|generate|create|draw|make)[^.\n]{0,40}?\b(images?|photos?|illustrations?|logos?)\b/i,
   agents: /\b(sous-agent|subagent|spawn|multi-agent|d[ée]l[èe]gue|d[ée]l[ée]guer)\b/i,
 };
 
