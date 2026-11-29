@@ -35,6 +35,7 @@ const DEFAULTS = {
   approvalMode: false,
   autonomyLevel: 'assisted',   // off | assisted | auto — moteur d'objectifs (ADR-031)
   maxSteps: 25,
+  maxTaskTokens: 0,   // plafond de tokens par tâche, 0 = sans limite (Paramètres → Agent)
   maxContextChars: MAX_CONTEXT_CHARS,
   temperature: DEFAULT_TEMPERATURE,
   enableShell: false,

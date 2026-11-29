@@ -192,6 +192,7 @@ window.addEventListener('DOMContentLoaded', async () => {
   document.getElementById('sm-autonomy-level').value = cfg?.autonomyLevel || 'assisted';
     document.getElementById('sm-multi-agent').checked   = cfg?.multiAgentMode ?? false;
     document.getElementById('sm-max-steps').value       = cfg?.maxSteps ?? 25;
+    document.getElementById('sm-max-task-tokens').value = cfg?.maxTaskTokens ?? 0;
     document.getElementById('sm-retry-parse').value     = cfg?.retryOnParseError ?? 2;
     document.getElementById('sm-enable-web-search').checked = cfg?.enableWebSearch !== false;
     document.getElementById('sm-enable-voice').checked      = !!(cfg?.voiceEnabled);
@@ -482,6 +483,12 @@ window.addEventListener('DOMContentLoaded', async () => {
   document.getElementById('sm-autonomy-level').addEventListener('change', e => _autoSave({ autonomyLevel: e.target.value }));
   document.getElementById('sm-multi-agent').addEventListener('change',   e => _autoSave({ multiAgentMode: e.target.checked }));
   document.getElementById('sm-max-steps').addEventListener('change',     e => _autoSave({ maxSteps: parseInt(e.target.value, 10) || 25 }));
+  // Vide, négatif ou illisible → 0 (sans limite) ; le champ affiche la valeur retenue
+  document.getElementById('sm-max-task-tokens').addEventListener('change', e => {
+    const n = Math.max(0, parseInt(e.target.value, 10) || 0);
+    e.target.value = n;
+    _autoSave({ maxTaskTokens: n });
+  });
   document.getElementById('sm-retry-parse').addEventListener('change',   e => _autoSave({ retryOnParseError: parseInt(e.target.value, 10) || 2 }));
   document.getElementById('sm-enable-web-search').addEventListener('change', e => _autoSave({ enableWebSearch: e.target.checked }));
   document.getElementById('sm-enable-voice').addEventListener('change', e => _autoSave({ voiceEnabled: e.target.checked }));

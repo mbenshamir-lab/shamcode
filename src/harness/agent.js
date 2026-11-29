@@ -29,7 +29,7 @@ const { createScratchpad }  = require('./memory/scratchpad');
 const {
   MAX_STEPS, MAX_CONTEXT_CHARS, DEFAULT_TEMPERATURE, MAX_RETRIES_PER_STEP, TOOLS,
   SESSIONS_RETENTION, TDD_PHASES,
-  MAX_RESULT_CHARS = 6000, WINDOW_KEEP_PAIRS = 10, WINDOW_THRESHOLD = 26, MAX_TASK_TOKENS = 500000,
+  MAX_RESULT_CHARS = 6000, WINDOW_KEEP_PAIRS = 10, WINDOW_THRESHOLD = 26, MAX_TASK_TOKENS = 0,
 } = require('../shared/constants');
 const { resolveResultLimit } = require('./context/budget');
 const { disposeBrowser }    = require('./tools/browser');

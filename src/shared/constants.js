@@ -11,7 +11,9 @@ const SESSIONS_RETENTION = 100;
 const MAX_RESULT_CHARS  = 6000;   // ~1500 tokens — tronque les résultats d'outils longs
 const WINDOW_KEEP_PAIRS = 10;     // garde les N dernières paires assistant/user
 const WINDOW_THRESHOLD  = 26;     // déclenche la fenêtre au-delà de N messages totaux
-const MAX_TASK_TOKENS   = 500000; // tokens facturés au plein tarif par tâche, sous-agents compris (0 = sans limite)
+// Plafond de tokens par tâche, sous-agents compris (0 = sans limite). Retiré par défaut à la
+// demande de l'utilisateur : il arrêtait les longues boucles ; config.maxTaskTokens le réactive.
+const MAX_TASK_TOKENS   = 0;
 
 const IPC = {
   LLM_REQUEST:    'llm:request',

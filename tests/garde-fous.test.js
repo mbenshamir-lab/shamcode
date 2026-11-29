@@ -133,8 +133,12 @@ describe('plafond de coût', () => {
     assert.ok(n <= 4, `${n} appels pour un plafond de 3`);
   });
 
-  it('le plafond par défaut est actif', () => {
-    assert.ok(MAX_TASK_TOKENS > 0);
+  // Plafond retiré par défaut (demande utilisateur) : une longue boucle ne doit plus s'arrêter
+  it('aucun plafond par défaut : une tâche gourmande va au bout', async () => {
+    assert.equal(MAX_TASK_TOKENS, 0);
+    const { result, events } = await run((n, o) => (n > 10 ? null : usage(1e6)(n, o)), { config: {} });
+    assert.equal(result.ok, true);
+    assert.equal(notes(events, 'warn').length, 0, 'pas d\'alerte « 80 % du plafond »');
   });
 });
 

@@ -305,6 +305,12 @@
           </div>
         </div>
 
+        <div class="sm-field-group">
+          <label class="sm-label" for="sm-max-task-tokens">Plafond de tokens par tâche</label>
+          <input type="number" id="sm-max-task-tokens" class="sm-input" min="0" step="100000" value="0" placeholder="0" />
+          <p class="sm-hint">0 = sans limite. Sous-agents et boucle de correction compris ; les tokens servis par le cache ne sont pas comptés. Alerte à 80 %, arrêt de la tâche au plafond.</p>
+        </div>
+
         <div class="sm-field-group sm-danger-group">
           <div class="sm-toggle-row">
             <div>
